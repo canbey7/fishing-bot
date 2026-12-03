@@ -1,0 +1,8 @@
+Package: com.mehmet.botcore
+Name: BotCore
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Fishing bot core
+Maintainer: mehmet
+Author: mehmet
+Section: Tweaks
