@@ -9,7 +9,6 @@ typedef void (*MyIOHIDEventSystemClientDispatchEventFunc)(MyIOHIDEventSystemClie
 typedef MyIOHIDEventRef (*MyIOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, int, int, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
 typedef void (*MyIOHIDEventSetIntegerValueFunc)(MyIOHIDEventRef, int, CFIndex);
 
-// IOHID Fonksiyonlarını önbelleğe almak için global değişkenler
 static MyIOHIDEventSystemClientCreateFunc pCreateClient = NULL;
 static MyIOHIDEventSystemClientDispatchEventFunc pDispatchEvent = NULL;
 static MyIOHIDEventCreateDigitizerEventFunc pCreateEvent = NULL;
@@ -55,8 +54,6 @@ static double g_oltaY = 0;
     }
     return nil;
 }
-
-// KASMA ÇÖZÜMÜ: afterScreenUpdates:NO yapıldı
 - (UIImage *)captureROI:(CGRect)roi {
     UIWindow *w = [self gameWindow];
     if (!w) return nil;
@@ -66,7 +63,6 @@ static double g_oltaY = 0;
     UIGraphicsEndImageContext();
     return image;
 }
-
 - (double)compareImage:(UIImage *)img1 withImage:(UIImage *)img2 {
     if (!img1 || !img2) return 0;
     CGImageRef cg1 = img1.CGImage;
@@ -90,7 +86,6 @@ static double g_oltaY = 0;
     return diff / (w * h);
 }
 
-// KASMA ÇÖZÜMÜ: Fonksiyonları her seferinde yüklemek yerine bir kez yüklüyoruz
 - (void)simulateTapAtPoint:(CGPoint)point {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -106,13 +101,15 @@ static double g_oltaY = 0;
     if (pCreateClient && pDispatchEvent && pCreateEvent && pSetInt) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
             MyIOHIDEventSystemClientRef client = pCreateClient(kCFAllocatorDefault);
-            MyIOHIDEventRef event = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
+            
+            // HATA ÇÖZÜMÜ: 3 (Klavye) yerine 11 (Dokunmatik) kullanıldı
+            MyIOHIDEventRef event = pCreateEvent(kCFAllocatorDefault, 0, 11, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
             pDispatchEvent(client, event);
             CFRelease(event);
             
-            usleep(50000); // 0.05 saniye bekle (parmak kaldırma)
+            usleep(50000);
             
-            MyIOHIDEventRef upEvent = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
+            MyIOHIDEventRef upEvent = pCreateEvent(kCFAllocatorDefault, 0, 11, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
             pDispatchEvent(client, upEvent);
             CFRelease(upEvent);
             CFRelease(client);
@@ -292,7 +289,6 @@ static double g_oltaY = 0;
         self.debugLabel.text = @"State: S_REEL"; [self simulateTapAtPoint:CGPointMake(g_oltaX, g_oltaY)];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self botLoop]; });
     } else {
-        // KASMA ÇÖZÜMÜ: Döngü hızı 0.1'den 0.2 saniyeye düşürüldü
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ 
             [self pollForIconWithStartTime:start catchWindow:catchWin noIconTimeout:noIconTime]; 
         });
