@@ -1,7 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 
-// --- Dokunma Simülasyonu (Çakışmayı önlemek için tipler değiştirildi) ---
 typedef void* MyIOHIDEventSystemClientRef;
 typedef void* MyIOHIDEventRef;
 
@@ -9,6 +8,12 @@ typedef MyIOHIDEventSystemClientRef (*MyIOHIDEventSystemClientCreateFunc)(CFAllo
 typedef void (*MyIOHIDEventSystemClientDispatchEventFunc)(MyIOHIDEventSystemClientRef, MyIOHIDEventRef);
 typedef MyIOHIDEventRef (*MyIOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, int, int, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
 typedef void (*MyIOHIDEventSetIntegerValueFunc)(MyIOHIDEventRef, int, CFIndex);
+
+// IOHID Fonksiyonlarını önbelleğe almak için global değişkenler
+static MyIOHIDEventSystemClientCreateFunc pCreateClient = NULL;
+static MyIOHIDEventSystemClientDispatchEventFunc pDispatchEvent = NULL;
+static MyIOHIDEventCreateDigitizerEventFunc pCreateEvent = NULL;
+static MyIOHIDEventSetIntegerValueFunc pSetInt = NULL;
 
 static double g_oltaX = 0;
 static double g_oltaY = 0;
@@ -50,23 +55,24 @@ static double g_oltaY = 0;
     }
     return nil;
 }
+
+// KASMA ÇÖZÜMÜ: afterScreenUpdates:NO yapıldı
 - (UIImage *)captureROI:(CGRect)roi {
     UIWindow *w = [self gameWindow];
     if (!w) return nil;
-    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
-    fmt.scale = [UIScreen mainScreen].scale;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:roi.size format:fmt];
-    return [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        [w drawViewHierarchyInRect:roi afterScreenUpdates:YES];
-    }];
+    UIGraphicsBeginImageContextWithOptions(roi.size, NO, [UIScreen mainScreen].scale);
+    [w drawViewHierarchyInRect:roi afterScreenUpdates:NO]; 
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
 }
+
 - (double)compareImage:(UIImage *)img1 withImage:(UIImage *)img2 {
     if (!img1 || !img2) return 0;
     CGImageRef cg1 = img1.CGImage;
     CGImageRef cg2 = img2.CGImage;
     if (!cg1 || !cg2) return 0;
     size_t w = 50, h = 50;
-    // HATA ÇÖZÜMÜ: (uint8_t *) eklendi
     uint8_t *data1 = (uint8_t *)calloc(w * h * 4, 1);
     uint8_t *data2 = (uint8_t *)calloc(w * h * 4, 1);
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
@@ -83,27 +89,37 @@ static double g_oltaY = 0;
     free(data1); free(data2);
     return diff / (w * h);
 }
+
+// KASMA ÇÖZÜMÜ: Fonksiyonları her seferinde yüklemek yerine bir kez yüklüyoruz
 - (void)simulateTapAtPoint:(CGPoint)point {
-    void *handle = dlopen("/usr/lib/libIOKit.dylib", RTLD_LAZY);
-    if (!handle) return;
-    MyIOHIDEventSystemClientCreateFunc createClient = (MyIOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
-    MyIOHIDEventSystemClientDispatchEventFunc dispatchEvent = (MyIOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
-    MyIOHIDEventCreateDigitizerEventFunc createEvent = (MyIOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
-    MyIOHIDEventSetIntegerValueFunc setInt = (MyIOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
-    if (createClient && dispatchEvent && createEvent && setInt) {
-        MyIOHIDEventSystemClientRef client = createClient(kCFAllocatorDefault);
-        // kIOHIDEventTypeDigitizer = 3, kIOHIDDigitizerTransducerTypeFinger = 2
-        MyIOHIDEventRef event = createEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
-        dispatchEvent(client, event);
-        CFRelease(event);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            MyIOHIDEventRef upEvent = createEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
-            dispatchEvent(client, upEvent);
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *handle = dlopen("/usr/lib/libIOKit.dylib", RTLD_LAZY);
+        if (handle) {
+            pCreateClient = (MyIOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
+            pDispatchEvent = (MyIOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
+            pCreateEvent = (MyIOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
+            pSetInt = (MyIOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
+        }
+    });
+    
+    if (pCreateClient && pDispatchEvent && pCreateEvent && pSetInt) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+            MyIOHIDEventSystemClientRef client = pCreateClient(kCFAllocatorDefault);
+            MyIOHIDEventRef event = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
+            pDispatchEvent(client, event);
+            CFRelease(event);
+            
+            usleep(50000); // 0.05 saniye bekle (parmak kaldırma)
+            
+            MyIOHIDEventRef upEvent = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
+            pDispatchEvent(client, upEvent);
             CFRelease(upEvent);
             CFRelease(client);
         });
     }
 }
+
 - (void)setupUI {
     if (self.overlayWindow) return;
     UIWindowScene *scene = [self activeScene]; if (!scene) return;
@@ -276,7 +292,10 @@ static double g_oltaY = 0;
         self.debugLabel.text = @"State: S_REEL"; [self simulateTapAtPoint:CGPointMake(g_oltaX, g_oltaY)];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self botLoop]; });
     } else {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self pollForIconWithStartTime:start catchWindow:catchWin noIconTimeout:noIconTime]; });
+        // KASMA ÇÖZÜMÜ: Döngü hızı 0.1'den 0.2 saniyeye düşürüldü
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ 
+            [self pollForIconWithStartTime:start catchWindow:catchWin noIconTimeout:noIconTime]; 
+        });
     }
 }
 
