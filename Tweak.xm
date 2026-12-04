@@ -1,12 +1,14 @@
 #import <UIKit/UIKit.h>
-#import <IOKit/hid/IOHIDEvent.h>
-#import <IOKit/hid/IOHIDEventSystemClient.h>
+#import <dlfcn.h>
 
-typedef void* IOHIDEventSystemClientRef;
-typedef IOHIDEventSystemClientRef (*IOHIDEventSystemClientCreateFunc)(CFAllocatorRef);
-typedef void (*IOHIDEventSystemClientDispatchEventFunc)(IOHIDEventSystemClientRef, IOHIDEventRef);
-typedef IOHIDEventRef (*IOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, IOHIDEventType, IOHIDDigitizerTransducerType, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
-typedef void (*IOHIDEventSetIntegerValueFunc)(IOHIDEventRef, IOHIDEventField, CFIndex);
+// --- Dokunma Simülasyonu (Çakışmayı önlemek için tipler değiştirildi) ---
+typedef void* MyIOHIDEventSystemClientRef;
+typedef void* MyIOHIDEventRef;
+
+typedef MyIOHIDEventSystemClientRef (*MyIOHIDEventSystemClientCreateFunc)(CFAllocatorRef);
+typedef void (*MyIOHIDEventSystemClientDispatchEventFunc)(MyIOHIDEventSystemClientRef, MyIOHIDEventRef);
+typedef MyIOHIDEventRef (*MyIOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, int, int, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
+typedef void (*MyIOHIDEventSetIntegerValueFunc)(MyIOHIDEventRef, int, CFIndex);
 
 static double g_oltaX = 0;
 static double g_oltaY = 0;
@@ -64,8 +66,9 @@ static double g_oltaY = 0;
     CGImageRef cg2 = img2.CGImage;
     if (!cg1 || !cg2) return 0;
     size_t w = 50, h = 50;
-    uint8_t *data1 = calloc(w * h * 4, 1);
-    uint8_t *data2 = calloc(w * h * 4, 1);
+    // HATA ÇÖZÜMÜ: (uint8_t *) eklendi
+    uint8_t *data1 = (uint8_t *)calloc(w * h * 4, 1);
+    uint8_t *data2 = (uint8_t *)calloc(w * h * 4, 1);
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
     CGContextRef ctx1 = CGBitmapContextCreate(data1, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast);
     CGContextRef ctx2 = CGBitmapContextCreate(data2, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast);
@@ -83,19 +86,18 @@ static double g_oltaY = 0;
 - (void)simulateTapAtPoint:(CGPoint)point {
     void *handle = dlopen("/usr/lib/libIOKit.dylib", RTLD_LAZY);
     if (!handle) return;
-    IOHIDEventSystemClientCreateFunc createClient = (IOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
-    IOHIDEventSystemClientDispatchEventFunc dispatchEvent = (IOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
-    IOHIDEventCreateDigitizerEventFunc createEvent = (IOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
-    IOHIDEventSetIntegerValueFunc setInt = (IOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
+    MyIOHIDEventSystemClientCreateFunc createClient = (MyIOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
+    MyIOHIDEventSystemClientDispatchEventFunc dispatchEvent = (MyIOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
+    MyIOHIDEventCreateDigitizerEventFunc createEvent = (MyIOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
+    MyIOHIDEventSetIntegerValueFunc setInt = (MyIOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
     if (createClient && dispatchEvent && createEvent && setInt) {
-        IOHIDEventSystemClientRef client = createClient(kCFAllocatorDefault);
-        IOHIDEventRef event = createEvent(kCFAllocatorDefault, 0, kIOHIDEventTypeDigitizer, kIOHIDDigitizerTransducerTypeFinger, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
-        setInt(event, kIOHIDEventFieldDigitizerEventMask, 1);
+        MyIOHIDEventSystemClientRef client = createClient(kCFAllocatorDefault);
+        // kIOHIDEventTypeDigitizer = 3, kIOHIDDigitizerTransducerTypeFinger = 2
+        MyIOHIDEventRef event = createEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
         dispatchEvent(client, event);
         CFRelease(event);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            IOHIDEventRef upEvent = createEvent(kCFAllocatorDefault, 0, kIOHIDEventTypeDigitizer, kIOHIDDigitizerTransducerTypeFinger, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
-            setInt(upEvent, kIOHIDEventFieldDigitizerEventMask, 1);
+            MyIOHIDEventRef upEvent = createEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
             dispatchEvent(client, upEvent);
             CFRelease(upEvent);
             CFRelease(client);
@@ -278,7 +280,6 @@ static double g_oltaY = 0;
     }
 }
 
-// --- Kalibrasyon Kodları (Aynı kalacak) ---
 - (void)startCalibration { self.panelWindow.hidden = YES; self.calibrationStep = 0; [self showCalibrationStep]; }
 - (void)showCalibrationStep {
     UIWindowScene *scene = [self activeScene]; if (!scene) return;
