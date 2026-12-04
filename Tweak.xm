@@ -1,4 +1,18 @@
 #import <UIKit/UIKit.h>
+#import <dlfcn.h>
+
+typedef void* MyIOHIDEventSystemClientRef;
+typedef void* MyIOHIDEventRef;
+
+typedef MyIOHIDEventSystemClientRef (*MyIOHIDEventSystemClientCreateFunc)(CFAllocatorRef);
+typedef void (*MyIOHIDEventSystemClientDispatchEventFunc)(MyIOHIDEventSystemClientRef, MyIOHIDEventRef);
+typedef MyIOHIDEventRef (*MyIOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, int, int, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
+typedef void (*MyIOHIDEventSetIntegerValueFunc)(MyIOHIDEventRef, int, CFIndex);
+
+static MyIOHIDEventSystemClientCreateFunc pCreateClient = NULL;
+static MyIOHIDEventSystemClientDispatchEventFunc pDispatchEvent = NULL;
+static MyIOHIDEventCreateDigitizerEventFunc pCreateEvent = NULL;
+static MyIOHIDEventSetIntegerValueFunc pSetInt = NULL;
 
 static double g_oltaX = 0;
 static double g_oltaY = 0;
@@ -72,38 +86,36 @@ static double g_oltaY = 0;
     return diff / (w * h);
 }
 
-// YENİ DOKUNMA YÖNTEMİ (UITouch + UIEvent)
+// ÇÖZÜM: 3 = kIOHIDEventTypeDigitizer, 2 = kIOHIDDigitizerTransducerTypeFinger
 - (void)simulateTapAtPoint:(CGPoint)point {
-    UIWindow *window = [self gameWindow];
-    if (!window) return;
-    
-    UITouch *touch = [[UITouch alloc] init];
-    [touch setValue:window forKey:@"window"];
-    [touch setValue:window.rootViewController.view forKey:@"view"];
-    [touch setValue:@(UITouchPhaseBegan) forKey:@"phase"];
-    [touch setValue:@(1) forKey:@"tapCount"];
-    [touch setValue:@([[NSDate date] timeIntervalSince1970]) forKey:@"timestamp"];
-    [touch setValue:[NSValue valueWithCGPoint:point] forKey:@"locationInWindow"];
-    [touch setValue:[NSValue valueWithCGPoint:point] forKey:@"preciseLocationInWindow"];
-    
-    UIEvent *event = [UIApplication.sharedApplication performSelector:@selector(_touchesEvent)];
-    [event setValue:[NSSet setWithObject:touch] forKey:@"_touches"];
-    [UIApplication.sharedApplication sendEvent:event];
-    
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UITouch *upTouch = [[UITouch alloc] init];
-        [upTouch setValue:window forKey:@"window"];
-        [upTouch setValue:window.rootViewController.view forKey:@"view"];
-        [upTouch setValue:@(UITouchPhaseEnded) forKey:@"phase"];
-        [upTouch setValue:@(1) forKey:@"tapCount"];
-        [upTouch setValue:@([[NSDate date] timeIntervalSince1970]) forKey:@"timestamp"];
-        [upTouch setValue:[NSValue valueWithCGPoint:point] forKey:@"locationInWindow"];
-        [upTouch setValue:[NSValue valueWithCGPoint:point] forKey:@"preciseLocationInWindow"];
-        
-        UIEvent *upEvent = [UIApplication.sharedApplication performSelector:@selector(_touchesEvent)];
-        [upEvent setValue:[NSSet setWithObject:upTouch] forKey:@"_touches"];
-        [UIApplication.sharedApplication sendEvent:upEvent];
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *handle = dlopen("/usr/lib/libIOKit.dylib", RTLD_LAZY);
+        if (handle) {
+            pCreateClient = (MyIOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
+            pDispatchEvent = (MyIOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
+            pCreateEvent = (MyIOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
+            pSetInt = (MyIOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
+        }
     });
+    
+    if (pCreateClient && pDispatchEvent && pCreateEvent && pSetInt) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MyIOHIDEventSystemClientRef client = pCreateClient(kCFAllocatorDefault);
+            MyIOHIDEventRef event = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
+            pSetInt(event, 1, 3); // Maske ayarı
+            pDispatchEvent(client, event);
+            CFRelease(event);
+            
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                MyIOHIDEventRef upEvent = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
+                pSetInt(upEvent, 1, 3);
+                pDispatchEvent(client, upEvent);
+                CFRelease(upEvent);
+                CFRelease(client);
+            });
+        });
+    }
 }
 
 - (void)setupUI {
