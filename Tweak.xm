@@ -1,11 +1,5 @@
 #import <UIKit/UIKit.h>
 
-// Not: Jailbreak olmadığı için dokunma (IOHID) kodu kaldırıldı.
-// Bot artık sadece ekranı izleyecek ve simge çıktığında seni uyaracak.
-
-static double g_oltaX = 0;
-static double g_oltaY = 0;
-
 @interface BotManager : NSObject
 @property (nonatomic, strong) UIWindow *overlayWindow;
 @property (nonatomic, strong) UIWindow *panelWindow;
