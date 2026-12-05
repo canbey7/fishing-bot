@@ -1,18 +1,7 @@
 #import <UIKit/UIKit.h>
-#import <dlfcn.h>
 
-typedef void* MyIOHIDEventSystemClientRef;
-typedef void* MyIOHIDEventRef;
-
-typedef MyIOHIDEventSystemClientRef (*MyIOHIDEventSystemClientCreateFunc)(CFAllocatorRef);
-typedef void (*MyIOHIDEventSystemClientDispatchEventFunc)(MyIOHIDEventSystemClientRef, MyIOHIDEventRef);
-typedef MyIOHIDEventRef (*MyIOHIDEventCreateDigitizerEventFunc)(CFAllocatorRef, uint64_t, int, int, uint32_t, uint32_t, uint32_t, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, Boolean, Boolean, CFOptionFlags, CFIndex);
-typedef void (*MyIOHIDEventSetIntegerValueFunc)(MyIOHIDEventRef, int, CFIndex);
-
-static MyIOHIDEventSystemClientCreateFunc pCreateClient = NULL;
-static MyIOHIDEventSystemClientDispatchEventFunc pDispatchEvent = NULL;
-static MyIOHIDEventCreateDigitizerEventFunc pCreateEvent = NULL;
-static MyIOHIDEventSetIntegerValueFunc pSetInt = NULL;
+// Not: Jailbreak olmadığı için dokunma (IOHID) kodu kaldırıldı.
+// Bot artık sadece ekranı izleyecek ve simge çıktığında seni uyaracak.
 
 static double g_oltaX = 0;
 static double g_oltaY = 0;
@@ -86,38 +75,6 @@ static double g_oltaY = 0;
     return diff / (w * h);
 }
 
-// ÇÖZÜM: 3 = kIOHIDEventTypeDigitizer, 2 = kIOHIDDigitizerTransducerTypeFinger
-- (void)simulateTapAtPoint:(CGPoint)point {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        void *handle = dlopen("/usr/lib/libIOKit.dylib", RTLD_LAZY);
-        if (handle) {
-            pCreateClient = (MyIOHIDEventSystemClientCreateFunc)dlsym(handle, "IOHIDEventSystemClientCreate");
-            pDispatchEvent = (MyIOHIDEventSystemClientDispatchEventFunc)dlsym(handle, "IOHIDEventSystemClientDispatchEvent");
-            pCreateEvent = (MyIOHIDEventCreateDigitizerEventFunc)dlsym(handle, "IOHIDEventCreateDigitizerEvent");
-            pSetInt = (MyIOHIDEventSetIntegerValueFunc)dlsym(handle, "IOHIDEventSetIntegerValue");
-        }
-    });
-    
-    if (pCreateClient && pDispatchEvent && pCreateEvent && pSetInt) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            MyIOHIDEventSystemClientRef client = pCreateClient(kCFAllocatorDefault);
-            MyIOHIDEventRef event = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, true, true, 0, 0);
-            pSetInt(event, 1, 3); // Maske ayarı
-            pDispatchEvent(client, event);
-            CFRelease(event);
-            
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                MyIOHIDEventRef upEvent = pCreateEvent(kCFAllocatorDefault, 0, 3, 2, 0, 0, 0, point.x, point.y, 0, 0, 0, false, true, 0, 0);
-                pSetInt(upEvent, 1, 3);
-                pDispatchEvent(client, upEvent);
-                CFRelease(upEvent);
-                CFRelease(client);
-            });
-        });
-    }
-}
-
 - (void)setupUI {
     if (self.overlayWindow) return;
     UIWindowScene *scene = [self activeScene]; if (!scene) return;
@@ -141,7 +98,7 @@ static double g_oltaY = 0;
     [self.gearButton addGestureRecognizer:pan];
     
     self.debugWindow = [[UIWindow alloc] initWithWindowScene:scene];
-    self.debugWindow.frame = CGRectMake(20, 160, 250, 40);
+    self.debugWindow.frame = CGRectMake(20, 160, 280, 60);
     self.debugWindow.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
     self.debugWindow.windowLevel = UIWindowLevelAlert + 1;
     self.debugWindow.layer.cornerRadius = 8;
@@ -149,9 +106,10 @@ static double g_oltaY = 0;
     UIViewController *dvc = [[UIViewController alloc] init];
     dvc.view.backgroundColor = [UIColor clearColor];
     self.debugWindow.rootViewController = dvc;
-    self.debugLabel = [[UILabel alloc] initWithFrame:CGRectMake(5, 5, 240, 30)];
+    self.debugLabel = [[UILabel alloc] initWithFrame:CGRectMake(5, 5, 270, 50)];
     self.debugLabel.textColor = [UIColor greenColor];
-    self.debugLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.debugLabel.numberOfLines = 2;
+    self.debugLabel.font = [UIFont boldSystemFontOfSize:14];
     [dvc.view addSubview:self.debugLabel];
 }
 - (void)panGear:(UIPanGestureRecognizer *)g {
@@ -190,7 +148,8 @@ static double g_oltaY = 0;
         UILabel *lbl2 = [[UILabel alloc] initWithFrame:CGRectMake(20, 110, 180, 20)];
         lbl2.text = @"Simge Timeout (sn):"; lbl2.textColor = [UIColor lightGrayColor]; lbl2.font = [UIFont systemFontOfSize:13];
         [vc.view addSubview:lbl2];
-        UIStepper *step2 = [[UIStepper alloc] initWithFrame:CGRectMake(200, 110, 80, 30)];
+        UIStepper *step2 = [UIStepper new];
+        step2.frame = CGRectMake(200, 110, 80, 30);
         step2.minimumValue = 10.0; step2.maximumValue = 120.0; step2.stepValue = 5.0; step2.value = [[NSUserDefaults standardUserDefaults] objectForKey:@"no_icon_timeout"] ? [[NSUserDefaults standardUserDefaults] doubleForKey:@"no_icon_timeout"] : 40.0;
         [step2 addTarget:self action:@selector(step2Changed:) forControlEvents:UIControlEventValueChanged];
         [vc.view addSubview:step2];
@@ -210,7 +169,7 @@ static double g_oltaY = 0;
         [vc.view addSubview:calibBtn];
         
         UIButton *botBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        botBtn.frame = CGRectMake(20, 250, 260, 45); [botBtn setTitle:@"▶️ Botu Başlat" forState:UIControlStateNormal];
+        botBtn.frame = CGRectMake(20, 250, 260, 45); [botBtn setTitle:@"▶️ Asistanı Başlat" forState:UIControlStateNormal];
         [botBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal]; botBtn.backgroundColor = [UIColor colorWithRed:0 green:0.6 blue:0 alpha:1.0]; botBtn.layer.cornerRadius = 10; botBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16]; botBtn.tag = 100;
         [botBtn addTarget:self action:@selector(toggleBot:) forControlEvents:UIControlEventTouchUpInside];
         [vc.view addSubview:botBtn];
@@ -252,32 +211,32 @@ static double g_oltaY = 0;
     });
 }
 - (void)toggleBot:(UIButton *)sender {
-    if (self.isBotRunning) { [self stopBot]; [sender setTitle:@"▶️ Botu Başlat" forState:UIControlStateNormal]; sender.backgroundColor = [UIColor colorWithRed:0 green:0.6 blue:0 alpha:1.0]; }
-    else { [self startBot]; [sender setTitle:@"⏹ Botu Durdur" forState:UIControlStateNormal]; sender.backgroundColor = [UIColor colorWithRed:0.8 green:0 blue:0 alpha:1.0]; }
+    if (self.isBotRunning) { [self stopBot]; [sender setTitle:@"▶️ Asistanı Başlat" forState:UIControlStateNormal]; sender.backgroundColor = [UIColor colorWithRed:0 green:0.6 blue:0 alpha:1.0]; }
+    else { [self startBot]; [sender setTitle:@"⏹ Asistanı Durdur" forState:UIControlStateNormal]; sender.backgroundColor = [UIColor colorWithRed:0.8 green:0 blue:0 alpha:1.0]; }
 }
 - (void)startBot { self.isBotRunning = YES; self.debugWindow.hidden = NO; self.panelWindow.hidden = YES; [self botLoop]; }
 - (void)stopBot { self.isBotRunning = NO; self.debugWindow.hidden = YES; }
+
 - (void)botLoop {
     if (!self.isBotRunning) return;
-    double baitX = [[NSUserDefaults standardUserDefaults] doubleForKey:@"bait_x"]; double baitY = [[NSUserDefaults standardUserDefaults] doubleForKey:@"bait_y"];
-    g_oltaX = [[NSUserDefaults standardUserDefaults] doubleForKey:@"olta_x"]; g_oltaY = [[NSUserDefaults standardUserDefaults] doubleForKey:@"olta_y"];
     double catchWindow = [[NSUserDefaults standardUserDefaults] objectForKey:@"catch_window"] ? [[NSUserDefaults standardUserDefaults] doubleForKey:@"catch_window"] : 6.0;
     double noIconTimeout = [[NSUserDefaults standardUserDefaults] objectForKey:@"no_icon_timeout"] ? [[NSUserDefaults standardUserDefaults] doubleForKey:@"no_icon_timeout"] : 40.0;
     
-    self.debugLabel.text = @"State: S_BAIT"; [self simulateTapAtPoint:CGPointMake(baitX, baitY)];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    self.debugLabel.text = @"Asistan Hazır!\nLütfen oyunu oyna (Yem ve Olta)";
+    
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (!self.isBotRunning) return;
-        self.debugLabel.text = @"State: S_CAST"; [self simulateTapAtPoint:CGPointMake(g_oltaX, g_oltaY)];
         NSTimeInterval startTime = [[NSDate date] timeIntervalSince1970];
         [self pollForIconWithStartTime:startTime catchWindow:catchWindow noIconTimeout:noIconTimeout];
     });
 }
+
 - (void)pollForIconWithStartTime:(NSTimeInterval)start catchWindow:(double)catchWin noIconTimeout:(double)noIconTime {
     if (!self.isBotRunning) return;
     NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
     if (now - start > noIconTime) {
-        self.debugLabel.text = @"State: S_TIMEOUT";
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self botLoop]; });
+        self.debugLabel.text = @"Zaman Aşımı!\nLütfen oltayı atıp tekrar dene.";
+        [self performSelector:@selector(botLoop) withObject:nil afterDelay:3.0];
         return;
     }
     CGRect roi = CGRectMake([[NSUserDefaults standardUserDefaults] doubleForKey:@"roi_x"], [[NSUserDefaults standardUserDefaults] doubleForKey:@"roi_y"], 50, 50);
@@ -285,12 +244,18 @@ static double g_oltaY = 0;
     NSString *refPath = [[NSUserDefaults standardUserDefaults] objectForKey:@"empty_ref_path"];
     UIImage *refImg = [UIImage imageWithContentsOfFile:refPath];
     double diff = [self compareImage:liveImg withImage:refImg];
-    self.debugLabel.text = [NSString stringWithFormat:@"S_ICON | Fark: %.1f", diff];
+    
     if (diff > 10.0) {
-        self.debugLabel.text = @"State: S_REEL"; [self simulateTapAtPoint:CGPointMake(g_oltaX, g_oltaY)];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self botLoop]; });
+        self.debugLabel.textColor = [UIColor redColor];
+        self.debugLabel.text = @"🚨 ŞİMDİ ÇEK! 🚨\nSimge Çıktı!";
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            self.debugLabel.textColor = [UIColor greenColor];
+            [self botLoop];
+        });
     } else {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ 
+        self.debugLabel.textColor = [UIColor greenColor];
+        self.debugLabel.text = [NSString stringWithFormat:@"İzleniyor...\nFark: %.1f", diff];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ 
             [self pollForIconWithStartTime:start catchWindow:catchWin noIconTimeout:noIconTime]; 
         });
     }
