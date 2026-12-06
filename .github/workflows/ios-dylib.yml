@@ -13,7 +13,7 @@ jobs:
       - name: Build
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          clang -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 -fobjc-arc -framework Foundation -framework UIKit -install_name @rpath/libBot.dylib -o libBot.dylib ios/Bot.m
+          clang -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 -fobjc-arc -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore -install_name @rpath/libBot.dylib -o libBot.dylib ios/Bot.m
           codesign -f -s - libBot.dylib
           file libBot.dylib
       - uses: actions/upload-artifact@v4
