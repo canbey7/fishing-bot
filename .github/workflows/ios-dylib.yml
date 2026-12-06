@@ -1,0 +1,22 @@
+name: Build iOS dylib
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-dylib.yml'
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          clang -dynamiclib -arch arm64 -isysroot "$SDK" -miphoneos-version-min=14.0 -fobjc-arc -framework Foundation -framework UIKit -install_name @rpath/libBot.dylib -o libBot.dylib ios/Bot.m
+          codesign -f -s - libBot.dylib
+          file libBot.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libBot-dylib
+          path: libBot.dylib
